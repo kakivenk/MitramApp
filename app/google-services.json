@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "613087364055",
+    "project_id": "mitram-b53af",
+    "storage_bucket": "mitram-b53af.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:613087364055:android:65638353679d69353b4192",
+        "android_client_info": {
+          "package_name": "com.example.mitram"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCh1833w1m4Eepy2t0AjV7jY_dUrw8jf0c"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
