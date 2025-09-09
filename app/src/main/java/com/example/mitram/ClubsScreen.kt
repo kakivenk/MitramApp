@@ -937,6 +937,26 @@ fun GalleryScreen(
     }
 }
 
+private suspend fun uploadImageToFirebase(uri: Uri): String {
+    return withContext(Dispatchers.IO) {
+        try {
+            val storageRef = FirebaseStorage.getInstance().reference
+            val imageRef = storageRef.child("gallery_images/${UUID.randomUUID()}")
+
+            // Upload the file directly from the URI
+            val uploadTask = imageRef.putFile(uri).await()
+
+            // Get the download URL
+            val downloadUrl = imageRef.downloadUrl.await().toString()
+
+            downloadUrl
+        } catch (e: Exception) {
+            Log.e("ImageUploadDialog", "Error uploading image to Firebase", e)
+            throw e
+        }
+    }
+}
+
 @Composable
 fun FullScreenImageView(image: GalleryImage, onClose: () -> Unit) {
     Box(
@@ -1083,7 +1103,8 @@ fun ImageUploadDialog(
                         isLoading = true
                         scope.launch {
                             try {
-                                val downloadUrl = uploadImageToFirebase(context, uri)
+                                // Call the new upload function
+                                val downloadUrl = uploadImageToFirebase(uri)
                                 val newImage = GalleryImage(
                                     clubName = clubName,
                                     description = description,
@@ -1120,34 +1141,4 @@ fun ImageUploadDialog(
             }
         }
     )
-}
-
-private suspend fun uploadImageToFirebase(context: Context, uri: Uri): String {
-    return withContext(Dispatchers.IO) {
-        try {
-            // Copy the image to internal storage to ensure accessibility
-            val file = copyUriToInternalStorage(context, uri)
-                ?: throw IOException("Failed to copy image to internal storage")
-
-            val storageRef = FirebaseStorage.getInstance().reference
-            val imageRef = storageRef.child("gallery_images/${UUID.randomUUID()}.jpg")
-
-            // Upload the file directly
-            val uploadTask = imageRef.putFile(Uri.fromFile(file)).await()
-            if (!uploadTask.task.isSuccessful) {
-                throw uploadTask.task.exception ?: IOException("Upload task failed")
-            }
-
-            // Get the download URL
-            val downloadUrl = imageRef.downloadUrl.await().toString()
-
-            // Clean up the temporary file
-            file.delete()
-
-            downloadUrl
-        } catch (e: Exception) {
-            Log.e("ImageUploadDialog", "Error uploading image to Firebase", e)
-            throw e
-        }
-    }
 }

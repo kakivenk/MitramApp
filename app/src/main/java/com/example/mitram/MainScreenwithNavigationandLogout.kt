@@ -59,6 +59,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -68,6 +70,7 @@ import com.google.firebase.firestore.ktx.firestore
 import com.google.firebase.ktx.Firebase
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import coil.compose.AsyncImage
 
 // =================== Main Screen with Navigation and Logout ===================
 @OptIn(ExperimentalMaterial3Api::class)
@@ -84,6 +87,7 @@ fun MainScreen(
     var isLoadingRole by remember { mutableStateOf(true) }
     var userName by remember { mutableStateOf("Student Name") }
     var studentId by remember { mutableStateOf("Loading...") }
+    var profileImageUrl by remember { mutableStateOf<String?>(null) }
     val dark = isSystemInDarkTheme()
     var isDarkTheme by remember { mutableStateOf(dark) }
 
@@ -98,12 +102,15 @@ fun MainScreen(
                     isAdminUser = role == "Mess_admin"
                     userName = userDoc.getString("name") ?: "Student Name"
                     studentId = userDoc.getString("studentId") ?: "N/A"
+                    // Fetch the profile image URL
+                    profileImageUrl = userDoc.getString("profileImageUrl")
                 }
             } catch (e: Exception) {
                 println("Error fetching user data: $e")
                 isAdminUser = false
                 userName = "Error"
                 studentId = "Error"
+                profileImageUrl = null
             }
         }
         isLoadingRole = false
@@ -149,12 +156,21 @@ fun MainScreen(
                                 .background(MaterialTheme.colorScheme.surfaceVariant),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Person,
-                                contentDescription = "Profile Placeholder",
-                                modifier = Modifier.size(60.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            if (profileImageUrl != null) {
+                                AsyncImage(
+                                    model = profileImageUrl,
+                                    contentDescription = "Profile Picture",
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.Person,
+                                    contentDescription = "Profile Placeholder",
+                                    modifier = Modifier.size(60.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                         Spacer(modifier = Modifier.height(16.dp))
                         Text(

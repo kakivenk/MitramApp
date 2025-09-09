@@ -453,7 +453,7 @@ class FirestoreManager {
 
     suspend fun uploadProfileImage(imageUri: Uri, userId: String): String? {
         val storageRef = storage.reference
-        val imageRef = storageRef.child("profile_pictures/$userId.jpg")
+        val imageRef = storageRef.child("profile_pictures/$userId")
         return try {
             imageRef.putFile(imageUri).await()
             val downloadUrl = imageRef.downloadUrl.await().toString()
@@ -685,8 +685,9 @@ class FirestoreManager {
     suspend fun uploadImage(imageUri: Uri, itemId: String? = null): String? {
         val uid = auth.currentUser?.uid ?: return null
         val imagePath = itemId?.let {
-            "images/lost_and_found/$uid/$it.jpg"
-        } ?: "images/lost_and_found/$uid/${UUID.randomUUID()}.jpg"
+            // Path matches the rule without a file extension
+            "images/lost_and_found/$uid/$it"
+        } ?: "images/lost_and_found/$uid/${UUID.randomUUID()}"
 
         val imageRef = storageRef.child(imagePath)
         return try {
