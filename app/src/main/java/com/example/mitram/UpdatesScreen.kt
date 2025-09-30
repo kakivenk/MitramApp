@@ -63,10 +63,12 @@ import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import androidx.compose.material3.TextFieldDefaults
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun UpdatesScreen() {
+fun UpdatesScreen(deepLinkUpdateId: String? = null) {
     val firestoreManager = remember { FirestoreManager() }
     val scope = rememberCoroutineScope()
 
@@ -110,6 +112,19 @@ fun UpdatesScreen() {
     // Filter updates based on search query
     val filteredUpdates = updates.filter {
         it.content.contains(searchQuery, ignoreCase = true)
+    }
+
+    // Use LaunchedEffect to handle the deep link ID
+    LaunchedEffect(deepLinkUpdateId, updates) {
+        if (deepLinkUpdateId != null && updates.isNotEmpty()) {
+            val update = updates.find { it.id == deepLinkUpdateId }
+            if (update != null) {
+                selectedUpdate = update
+                if (currentUserId.isNotEmpty()) {
+                    firestoreManager.markUpdateAsRead(currentUserId, update.id)
+                }
+            }
+        }
     }
 
     Crossfade(targetState = selectedUpdate, animationSpec = tween(500), label = "UpdatesScreenCrossfade") { update ->

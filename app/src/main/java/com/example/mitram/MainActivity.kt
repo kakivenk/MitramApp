@@ -1,6 +1,7 @@
 package com.example.mitram
 
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.Crossfade
@@ -50,6 +51,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import android.content.Intent
 
 // ... (Your other composables like MainScreen, etc. are assumed to be here)
 
@@ -59,6 +61,18 @@ class MainActivity : ComponentActivity() {
         setContent {
             MitramTheme {
                 var isLoggedIn by remember { mutableStateOf(false) }
+
+                // Handle deep link when the app is launched from a notification
+                var deepLinkUpdateId by remember { mutableStateOf<String?>(null) }
+                LaunchedEffect(Unit) {
+                    val intentData = intent.data
+                    if (intentData != null && intentData.scheme == "mitramapp") {
+                        if (intentData.host == "updates_screen") {
+                            deepLinkUpdateId = intentData.getQueryParameter("updateId")
+                            Log.d("DeepLink", "Found deep link with updateId: $deepLinkUpdateId")
+                        }
+                    }
+                }
 
                 var showSplashScreen by remember { mutableStateOf(true) }
                 LaunchedEffect(Unit) {
@@ -70,12 +84,16 @@ class MainActivity : ComponentActivity() {
                     SplashScreen()
                 } else {
                     if (isLoggedIn) {
-                        // Assuming MainScreen exists and handles the logged-in state
-                        MainScreen(onLogout = { isLoggedIn = false })
+                        // Pass the deep link ID to MainScreen for navigation
+                        MainScreen(
+                            onLogout = { isLoggedIn = false },
+                            deepLinkUpdateId = deepLinkUpdateId
+                        )
                     } else {
-                        // Corrected: Use the unified AuthScreen for the authentication flow
                         AuthScreen(
-                            onLoginSuccess = { isLoggedIn = true }
+                            onLoginSuccess = {
+                                isLoggedIn = true
+                            }
                         )
                     }
                 }
@@ -85,45 +103,26 @@ class MainActivity : ComponentActivity() {
 }
 
 
-
 // =================== Splash Screen ===================
 
 @Composable
-
 fun SplashScreen() {
-
     Box(
-
         modifier = Modifier.fillMaxSize(),
-
         contentAlignment = Alignment.Center
-
     ) {
-
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-
             Text(
-
                 text = stringResource(id = R.string.app_name),
-
                 style = MaterialTheme.typography.headlineLarge,
-
                 color = MaterialTheme.colorScheme.primary
-
             )
-
             Text(
-
                 text = "Your College Companion",
-
                 style = MaterialTheme.typography.bodyLarge
-
             )
-
         }
-
     }
-
 }
 
 //@Composable

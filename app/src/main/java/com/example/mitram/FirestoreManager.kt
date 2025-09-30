@@ -16,6 +16,15 @@ import kotlinx.coroutines.channels.awaitClose
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.UUID
+import com.google.firebase.functions.ktx.functions
+import com.google.firebase.ktx.Firebase
+import com.google.firebase.functions.HttpsCallableResult
+import kotlinx.coroutines.tasks.await
+import okhttp3.* // Keep the OkHttp imports if used elsewhere in the file.
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.io.IOException
 
 // Data classes for various app features
 
@@ -80,28 +89,6 @@ data class User(
     val isMessSetInitially: Boolean = false
 )
 
-//data class FeedbackItem(
-//    val studentId:String? = null,
-//    val title: String = "",
-//    val description: String = "",
-//    val userId: String = "",
-//    val timestamp: Long = 0
-//)
-
-//data class ClubActivity(
-//    val id: String = "",
-//    val title: String = "",
-//    val description: String = "",
-//    val date: String = "",
-//    val time: String = ""
-//)
-//
-//data class GalleryImage(
-//    val id: String = "",
-//    val url: String = "",
-//    val caption: String = ""
-//)
-
 data class Complaint(
     val id: String = "",
     val userId: String = "",
@@ -121,6 +108,12 @@ class FirestoreManager {
     private val storage: FirebaseStorage by lazy { FirebaseStorage.getInstance() }
     private val storageRef: StorageReference by lazy { storage.reference }
 
+    // --- You are keeping old properties that are no longer needed. Remove these. ---
+    // private val okHttpClient = OkHttpClient()
+    // private val fcmServerKey = "BAIKbQ_Xsy_CsVNQpaOm14VjcaQeDHJzJ1vC77EQDQ-k2_2mhGxn-u9QObD4LVbyPJ6iw2mie66ENdrEjxM8AWI"
+    // The above lines are removed because they are only for direct API calls.
+    // The OkHttp imports are kept in case they are used elsewhere in your file.
+
     // --- Contacts Operations (with real-time listener) ---
     fun getContactsRealtime(): Flow<List<Contact>> = callbackFlow {
         val contactsCollection = db.collection("contacts")
@@ -139,7 +132,6 @@ class FirestoreManager {
         awaitClose { subscription.remove() }
     }
 
-    // `addContact` now properly uses `await()`
     suspend fun addContact(contact: Contact) {
         try {
             val docRef = db.collection("contacts").document()
@@ -150,7 +142,6 @@ class FirestoreManager {
         }
     }
 
-    // Corrected `updateContact` to be a suspend function and use `await()`
     suspend fun updateContact(contact: Contact) {
         try {
             if (contact.id.isNotEmpty()) {
@@ -166,7 +157,6 @@ class FirestoreManager {
         }
     }
 
-    // Corrected `deleteContact` to be a suspend function and use `await()`
     suspend fun deleteContact(contactId: String) {
         try {
             db.collection("contacts").document(contactId).delete().await()
@@ -218,8 +208,23 @@ class FirestoreManager {
         try {
             val docRef = db.collection("updates").document()
             docRef.set(update.copy(id = docRef.id)).await()
+            // The call to the cloud function is now removed.
         } catch (e: Exception) {
             Log.e("FirestoreManager", "Error adding update", e)
+        }
+    }
+
+    private suspend fun callCloudFunction(content: String) {
+        try {
+            val data = hashMapOf("content" to content)
+            val result = Firebase.functions
+                .getHttpsCallable("sendUpdateNotification")
+                .call(data)
+                .await()
+
+            Log.d("CloudFunctions", "Notification Cloud Function result: ${result.data}")
+        } catch (e: Exception) {
+            Log.e("CloudFunctions", "Error calling cloud function: ${e.message}", e)
         }
     }
 
@@ -306,10 +311,10 @@ class FirestoreManager {
 
     // New: Function to fetch user role
     suspend fun fetchUserRole(): String {
-        val userId = auth.currentUser?.uid ?: return "user" // Default to "user" if no user is logged in
+        val userId = auth.currentUser?.uid ?: return "user"
         return try {
             val doc = db.collection("users").document(userId).get().await()
-            doc.getString("role") ?: "user" // Assumes a "role" field exists in the user document
+            doc.getString("role") ?: "user"
         } catch (e: Exception) {
             Log.e("FirestoreManager", "Error fetching user role", e)
             "user"
@@ -685,7 +690,6 @@ class FirestoreManager {
     suspend fun uploadImage(imageUri: Uri, itemId: String? = null): String? {
         val uid = auth.currentUser?.uid ?: return null
         val imagePath = itemId?.let {
-            // Path matches the rule without a file extension
             "images/lost_and_found/$uid/$it"
         } ?: "images/lost_and_found/$uid/${UUID.randomUUID()}"
 
@@ -712,16 +716,8 @@ class FirestoreManager {
         }
     }
 
-    //private val db = FirebaseFirestore.getInstance()
-    //private val auth = FirebaseAuth.getInstance()
     private val FEEDBACK_COLLECTION = "feedback"
 
-    /**
-     * Submits a feedback item to the 'feedback' collection in Firestore.
-     * @param title The title of the feedback.
-     * @param description The detailed description of the feedback.
-     * @return true if the submission is successful, false otherwise.
-     */
     suspend fun submitFeedback(title: String, description: String): Boolean {
         val userId = auth.currentUser?.uid ?: "anonymous"
         val userDoc = db.collection("users").document(userId).get().await()
@@ -742,5 +738,9 @@ class FirestoreManager {
             false
         }
     }
-}
 
+    // This function is removed because it is no longer used.
+    // private fun sendNotificationToAll(content: String) {
+    //      //... old code ...
+    // }
+}

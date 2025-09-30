@@ -122,6 +122,9 @@ dependencies {
     implementation("androidx.compose.foundation:foundation-android")
 
     implementation("androidx.datastore:datastore-preferences:1.1.1")
+    implementation("com.squareup.okhttp3:okhttp:4.11.0")
+    implementation("com.google.firebase:firebase-messaging-ktx")
+    implementation("com.google.firebase:firebase-functions-ktx")
 
 
 

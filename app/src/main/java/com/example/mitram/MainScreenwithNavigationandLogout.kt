@@ -71,12 +71,14 @@ import com.google.firebase.ktx.Firebase
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import coil.compose.AsyncImage
+import com.example.mitram.UpdatesScreen
 
 // =================== Main Screen with Navigation and Logout ===================
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(
-    onLogout: () -> Unit
+    onLogout: () -> Unit,
+    deepLinkUpdateId: String? // Added the new parameter here
 ) {
     var currentScreen by remember { mutableStateOf("Mess") }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -90,6 +92,13 @@ fun MainScreen(
     var profileImageUrl by remember { mutableStateOf<String?>(null) }
     val dark = isSystemInDarkTheme()
     var isDarkTheme by remember { mutableStateOf(dark) }
+
+    // Logic to handle the deep link when the screen is first loaded
+    LaunchedEffect(deepLinkUpdateId) {
+        if (deepLinkUpdateId != null) {
+            currentScreen = "Updates"
+        }
+    }
 
     LaunchedEffect(Unit) {
         val currentUser = Firebase.auth.currentUser
@@ -317,7 +326,7 @@ fun MainScreen(
                                 "Mess" -> MessScreen(isAdmin = isAdminUser, snackbarHostState = snackbarHostState)
                                 "Clubs" -> ClubsScreen()
                                 "Events" -> EventsScreen()
-                                "Updates" -> UpdatesScreen()
+                                "Updates" -> UpdatesScreen(deepLinkUpdateId)
                                 "Campus" -> CampusScreen()
                                 "Profile" -> ProfileScreen(onBack = { currentScreen = "Mess" })
                                 "Settings" -> SettingsScreen(

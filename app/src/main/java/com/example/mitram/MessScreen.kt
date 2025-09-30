@@ -596,14 +596,14 @@ fun MealCard(
     mealTime: String,
     menuItems: String,
     snackbarHostState: SnackbarHostState,
-    isFeedbackSubmitted: Boolean, // State passed from parent
-    onFeedbackSubmitted: () -> Unit // Callback to inform parent
+    isFeedbackSubmitted: Boolean,
+    onFeedbackSubmitted: () -> Unit
 ) {
     var showFeedback by remember { mutableStateOf(false) }
     var showThankYouMessage by remember { mutableStateOf(false) }
-    val canGiveFeedback = isAfterMealTime(mealTime)
 
-    // Show a "Thank You" message for a short duration
+    val canGiveFeedback = isFeedbackPeriodActive(mealTime)
+
     LaunchedEffect(showThankYouMessage) {
         if (showThankYouMessage) {
             delay(1000)
@@ -634,10 +634,8 @@ fun MealCard(
             MealItemsList(menuItems = menuItems)
             Spacer(modifier = Modifier.height(16.dp))
 
-            // UI logic based on feedback submission status and time
             if (isFeedbackSubmitted) {
                 if (showThankYouMessage) {
-                    // Show thank you animation for a short time
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally
@@ -657,7 +655,6 @@ fun MealCard(
                         )
                     }
                 } else {
-                    // Show static "Feedback Submitted" text
                     Text(
                         text = "Feedback Submitted",
                         style = MaterialTheme.typography.titleMedium,
@@ -666,7 +663,6 @@ fun MealCard(
                     )
                 }
             } else if (canGiveFeedback) {
-                // Show "Give Feedback" button if feedback hasn't been submitted yet and it's after the meal time
                 Button(
                     onClick = { showFeedback = !showFeedback },
                     modifier = Modifier.fillMaxWidth(),
@@ -675,14 +671,12 @@ fun MealCard(
                     Text("Give Feedback")
                 }
                 if (showFeedback) {
-                    // Show the feedback form when the button is clicked
                     FeedbackForMeal(
                         mealTime = mealTime,
                         snackbarHostState = snackbarHostState,
                         onFeedbackSubmitted = {
                             showFeedback = false
                             showThankYouMessage = true
-                            // Trigger the callback to the parent to update the state
                             onFeedbackSubmitted()
                         }
                     )
@@ -745,6 +739,8 @@ fun FeedbackForMeal(
     val scope = rememberCoroutineScope()
     val today = LocalDate.now().toString()
 
+    val isFeedbackEnabled = isFeedbackPeriodActive(mealTime)
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -787,7 +783,7 @@ fun FeedbackForMeal(
                         val success = saveMealFeedback(mealTime, rating, comment, today)
                         if (success) {
                             snackbarHostState.showSnackbar("Feedback submitted! Thank you.")
-                            onFeedbackSubmitted() // Trigger the callback
+                            onFeedbackSubmitted()
                         } else {
                             snackbarHostState.showSnackbar("Failed to submit feedback. Please try again.")
                         }
@@ -800,11 +796,31 @@ fun FeedbackForMeal(
             },
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(8.dp),
-            enabled = rating > 0
+            enabled = isFeedbackEnabled && rating > 0
         ) {
             Text("Submit")
         }
     }
+}
+
+// Helper function to simulate saving feedback to a backend or local database.
+//private suspend fun saveMealFeedback(mealTime: String, rating: Int, comment: String, date: String): Boolean {
+//    // In a real application, this would involve API calls or database operations.
+//    // For this example, we'll return true to simulate a successful submission.
+//    delay(500) // Simulate a network delay
+//    return true
+//}
+
+// A new helper function to check if the current time is within a meal's feedback window.
+fun isFeedbackPeriodActive(mealTime: String): Boolean {
+    val currentTime = LocalTime.now()
+    val mealStartTime = when (mealTime) {
+        "Breakfast" -> LocalTime.of(7, 45) // 7:45 AM
+        "Lunch" -> LocalTime.of(12, 30) // 12:30 PM
+        "Dinner" -> LocalTime.of(20, 0) // 8:00 PM
+        else -> null
+    }
+    return mealStartTime != null && currentTime.isAfter(mealStartTime)
 }
 
 private fun calculateAverageRatings(list: List<Map<String, Any>>): Map<String, Double> {
