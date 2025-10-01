@@ -1,12 +1,10 @@
+// ApiService.kt
 package com.example.mitram
 
 import retrofit2.http.GET
 
-data class QuoteResponse(
-    val results: List<Quote>
-)
-
 interface ApiService {
-    @GET("quotes/random?limit=1")
+    // FIX 2: Change endpoint to "random" mode (https://zenquotes.io/api/random)
+    @GET("random")
     suspend fun getQuote(): List<Quote>
 }

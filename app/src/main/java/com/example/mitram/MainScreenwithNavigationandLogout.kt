@@ -40,6 +40,7 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -274,7 +275,11 @@ fun MainScreen(
                                     icon = { Icon(icon, contentDescription = title) },
                                     label = { Text(title) },
                                     selected = currentScreen == title,
-                                    onClick = { currentScreen = title }
+                                    onClick = { currentScreen = title },
+                                    // FIX: Use onSurface for selected text to ensure contrast in both themes
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedTextColor = MaterialTheme.colorScheme.onSurface
+                                    )
                                 )
                             }
                         }

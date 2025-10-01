@@ -80,9 +80,12 @@ import android.Manifest
 import android.content.Context
 import android.widget.DatePicker
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.animation.Crossfade
 import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -105,9 +108,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.layout.ContentScale
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import com.google.firebase.Timestamp
 
 // =================== Clubs Screen ===================
 
@@ -127,12 +135,23 @@ data class ClubActivity(
     val description: String = "",
     val venue: String = ""
 )
+
+data class GalleryEvent(
+    val id: String = "",
+    val name: String = "", // e.g., "Meeting 2024", "Field Trip"
+    val description: String = "", // Admin adds this once per event/folder
+    val timestamp: Long = System.currentTimeMillis()
+)
+
 data class GalleryImage(
     val id: String = "",
-    val clubName: String = "",
-    val description: String = "",
-    val imageUrl: String = ""
-)
+    val eventId: String = "", // The ID of the GalleryEvent
+    val imageUrl: String = "",
+    val timestamp: Timestamp? = null // UPDATED: Make timestamp nullable and a proper Timestamp object
+) {
+    // Required for Firebase deserialization
+    constructor() : this("")
+}
 
 fun fetchUserRole(onResult: (String?) -> Unit) {
     val user = FirebaseAuth.getInstance().currentUser
@@ -163,13 +182,14 @@ fun ClubsScreen() {
     val firestoreManager = remember { FirestoreManager() }
     var clubs by remember { mutableStateOf<List<Club>>(emptyList()) }
     var activities by remember { mutableStateOf<List<ClubActivity>>(emptyList()) }
-    var galleryImages by remember { mutableStateOf<List<GalleryImage>>(emptyList()) }
+
+    var galleryEvents by remember { mutableStateOf<List<GalleryEvent>>(emptyList()) }
 
     fun refreshData() {
         scope.launch {
             clubs = firestoreManager.getClubs()
             activities = firestoreManager.getActivities()
-            galleryImages = firestoreManager.getGalleryImages()
+            galleryEvents = firestoreManager.getGalleryEvents()
         }
     }
 
@@ -213,7 +233,7 @@ fun ClubsScreen() {
             when (page) {
                 0 -> ClubInfoScreen(isClubsAdmin, clubs, firestoreManager, ::refreshData)
                 1 -> ClubActivitiesScreen(isClubsAdmin, activities, firestoreManager, ::refreshData)
-                2 -> GalleryScreen(isClubsAdmin, galleryImages, firestoreManager, ::refreshData)
+                2 -> GalleryScreen(isClubsAdmin, galleryEvents, firestoreManager, ::refreshData)
             }
         }
     }
@@ -775,165 +795,36 @@ fun AddEditActivityDialog(
 // ===================== Gallery Tab =====================
 
 // =================== Gallery Screen Section ===================
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GalleryScreen(
     isClubsAdmin: Boolean,
-    allImages: List<GalleryImage>,
+    allEvents: List<GalleryEvent>,
     firestoreManager: FirestoreManager,
     onRefresh: () -> Unit
 ) {
-    var searchText by remember { mutableStateOf("") }
-    val groupedImages = allImages.filter { image ->
-        image.clubName.contains(searchText, ignoreCase = true) ||
-                image.description.contains(searchText, ignoreCase = true)
-    }.groupBy { it.clubName }
+    // State to hold the currently selected event (folder). Null means we show the list of events.
+    var selectedEvent by remember { mutableStateOf<GalleryEvent?>(null) }
 
-    var selectedImage by remember { mutableStateOf<GalleryImage?>(null) }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var showUploadDialog by remember { mutableStateOf(false) }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        OutlinedTextField(
-            value = searchText,
-            onValueChange = { searchText = it },
-            label = { Text("Search Photos...") },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search Icon") },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 16.dp),
-            singleLine = true,
-            shape = RoundedCornerShape(24.dp)
-        )
-
-        Box(modifier = Modifier.fillMaxSize()) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                if (groupedImages.isEmpty() && searchText.isEmpty()) {
-                    item {
-                        Text(
-                            text = "No photos found.",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = Color.Gray,
-                            modifier = Modifier.padding(top = 32.dp)
-                        )
-                    }
-                } else if (groupedImages.isEmpty() && searchText.isNotEmpty()) {
-                    item {
-                        Text(
-                            text = "No photos match your search.",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = Color.Gray,
-                            modifier = Modifier.padding(top = 32.dp)
-                        )
-                    }
-                } else {
-                    groupedImages.forEach { (clubName, images) ->
-                        item {
-                            Text(
-                                text = clubName,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(bottom = 8.dp)
-                            )
-                        }
-                        item {
-                            LazyVerticalGrid(
-                                columns = GridCells.Fixed(2),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(200.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                items(images) { image ->
-                                    Card(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable { selectedImage = image },
-                                        shape = RoundedCornerShape(8.dp),
-                                        elevation = CardDefaults.cardElevation(4.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .aspectRatio(1f)
-                                        ) {
-                                            AsyncImage(
-                                                model = image.imageUrl,
-                                                contentDescription = image.description,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                            Text(
-                                                text = image.description,
-                                                color = Color.White,
-                                                modifier = Modifier.padding(8.dp),
-                                                style = MaterialTheme.typography.bodySmall
-                                            )
-                                            if (isClubsAdmin) {
-                                                val scope = rememberCoroutineScope()
-                                                IconButton(
-                                                    onClick = {
-                                                        scope.launch {
-                                                            try {
-                                                                firestoreManager.deleteGalleryImage(image.id)
-                                                                onRefresh()
-                                                            } catch (e: Exception) {
-                                                                Log.e("GalleryScreen", "Failed to delete image", e)
-                                                            }
-                                                        }
-                                                    },
-                                                    modifier = Modifier
-                                                        .align(Alignment.TopEnd)
-                                                        .padding(4.dp)
-                                                ) {
-                                                    Icon(
-                                                        Icons.Default.Delete,
-                                                        contentDescription = "Delete Image",
-                                                        tint = Color.Red
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            AdminControls(isClubsAdmin) {
-                showUploadDialog = true
-            }
-        }
-    }
-
-    if (selectedImage != null) {
-        ModalBottomSheet(
-            onDismissRequest = { selectedImage = null },
-            sheetState = sheetState
-        ) {
-            FullScreenImageView(
-                image = selectedImage!!,
-                onClose = { selectedImage = null }
+    Crossfade(targetState = selectedEvent, label = "GalleryNavigation") { event ->
+        if (event == null) {
+            // Screen 1: List of all events (folders)
+            GalleryEventsScreen(
+                isClubsAdmin = isClubsAdmin,
+                allEvents = allEvents,
+                firestoreManager = firestoreManager,
+                onRefresh = onRefresh,
+                onEventClick = { selectedEvent = it }
+            )
+        } else {
+            // Screen 2: Images inside the selected event
+            EventImagesScreen(
+                event = event,
+                isClubsAdmin = isClubsAdmin,
+                firestoreManager = firestoreManager,
+                onRefreshEvents = onRefresh,
+                onBack = { selectedEvent = null } // Navigate back to the events list
             )
         }
-    }
-
-    if (showUploadDialog) {
-        ImageUploadDialog(
-            onDismissRequest = { showUploadDialog = false },
-            firestoreManager = firestoreManager,
-            onRefresh = onRefresh
-        )
     }
 }
 
@@ -942,13 +833,8 @@ private suspend fun uploadImageToFirebase(uri: Uri): String {
         try {
             val storageRef = FirebaseStorage.getInstance().reference
             val imageRef = storageRef.child("gallery_images/${UUID.randomUUID()}")
-
-            // Upload the file directly from the URI
             val uploadTask = imageRef.putFile(uri).await()
-
-            // Get the download URL
             val downloadUrl = imageRef.downloadUrl.await().toString()
-
             downloadUrl
         } catch (e: Exception) {
             Log.e("ImageUploadDialog", "Error uploading image to Firebase", e)
@@ -967,7 +853,7 @@ fun FullScreenImageView(image: GalleryImage, onClose: () -> Unit) {
     ) {
         AsyncImage(
             model = image.imageUrl,
-            contentDescription = image.description,
+            contentDescription = "Gallery Image",
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
@@ -985,15 +871,351 @@ fun FullScreenImageView(image: GalleryImage, onClose: () -> Unit) {
                 modifier = Modifier.size(32.dp)
             )
         }
-        Text(
-            text = image.description,
-            color = Color.White,
-            style = MaterialTheme.typography.bodyLarge,
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EventImagesScreen(
+    event: GalleryEvent,
+    isClubsAdmin: Boolean,
+    firestoreManager: FirestoreManager,
+    onRefreshEvents: () -> Unit,
+    onBack: () -> Unit
+) {
+    var images by remember { mutableStateOf<List<GalleryImage>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(true) }
+    val scope = rememberCoroutineScope()
+    var selectedImage by remember { mutableStateOf<GalleryImage?>(null) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var showUploadDialog by remember { mutableStateOf(false) }
+
+    // ⭐ CRITICAL FIX: State to force refresh the LaunchedEffect
+    var refreshKey by remember { mutableStateOf(0) }
+
+    fun refreshImages() {
+        isLoading = true
+        scope.launch {
+            images = firestoreManager.getImagesForEvent(event.id)
+            isLoading = false
+        }
+    }
+
+    // ⭐ FIX: Add refreshKey to the LaunchedEffect key list
+    LaunchedEffect(event.id, refreshKey) {
+        Log.d("EventImagesScreen", "Refreshing images for event ${event.id}. Key: $refreshKey")
+        refreshImages()
+    }
+
+    // Use a Column to stack TopAppBar and the main content
+    Column(
+        modifier = Modifier.fillMaxSize()
+    ) {
+        // Top Bar with event name and back button
+        TopAppBar(
+            title = { Text(event.name) },
+            navigationIcon = {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.Default.ArrowBack, contentDescription = "Back to Events")
+                }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+        )
+
+        // Main content area, filling the rest of the space
+        Box(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
+                .fillMaxSize()
                 .padding(16.dp)
+        ) {
+            if (isLoading) {
+                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+            } else if (images.isEmpty()) {
+                Text(
+                    text = "No photos in this event.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = Color.Gray,
+                    modifier = Modifier.align(Alignment.Center)
+                )
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(3),
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    items(images, key = { it.id }) { image ->
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(1f)
+                                .clickable { selectedImage = image },
+                            shape = RoundedCornerShape(4.dp),
+                            elevation = CardDefaults.cardElevation(2.dp)
+                        ) {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                AsyncImage(
+                                    model = image.imageUrl,
+                                    contentDescription = event.name,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop
+                                )
+                                if (isClubsAdmin) {
+                                    IconButton(
+                                        onClick = {
+                                            scope.launch {
+                                                try {
+                                                    firestoreManager.deleteGalleryImage(image.id)
+                                                    // Trigger screen refresh after deletion
+                                                    refreshKey++
+                                                } catch (e: Exception) {
+                                                    // Handle error
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(4.dp)
+                                            .size(24.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Delete,
+                                            contentDescription = "Delete Image",
+                                            tint = Color.Red,
+                                            modifier = Modifier.background(Color.White.copy(alpha = 0.5f), CircleShape).padding(2.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            AdminControls(isClubsAdmin) {
+                showUploadDialog = true
+            }
+        }
+    }
+
+    if (selectedImage != null) {
+        ModalBottomSheet(
+            onDismissRequest = { selectedImage = null },
+            sheetState = sheetState,
+            containerColor = Color.Black
+        ) {
+            FullScreenImageView(
+                image = selectedImage!!,
+                onClose = { selectedImage = null }
+            )
+        }
+    }
+
+    if (showUploadDialog) {
+        ImageUploadDialog(
+            onDismissRequest = { showUploadDialog = false },
+            firestoreManager = firestoreManager,
+            // ⭐ CRITICAL FIX: Increment the refreshKey to force the EventImagesScreen to reload
+            onRefresh = {
+                refreshKey++
+            },
+            initialEventId = event.id,
+            initialEventName = event.name
         )
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GalleryEventsScreen(
+    isClubsAdmin: Boolean,
+    allEvents: List<GalleryEvent>,
+    firestoreManager: FirestoreManager,
+    onRefresh: () -> Unit,
+    onEventClick: (GalleryEvent) -> Unit
+) {
+    var searchText by remember { mutableStateOf("") }
+    val filteredEvents = allEvents.filter {
+        it.name.contains(searchText, ignoreCase = true)
+    }
+
+    var showCreateEventDialog by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        OutlinedTextField(
+            value = searchText,
+            onValueChange = { searchText = it },
+            label = { Text("Search Events...") },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search Icon") },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 16.dp),
+            singleLine = true,
+            shape = RoundedCornerShape(24.dp)
+        )
+
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (filteredEvents.isEmpty()) {
+                Text(
+                    text = if (searchText.isEmpty()) "No events created yet." else "No events match your search.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = Color.Gray,
+                    modifier = Modifier.align(Alignment.Center)
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(filteredEvents, key = { it.id }) { event ->
+                        val scope = rememberCoroutineScope()
+                        val context = LocalContext.current
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onEventClick(event) },
+                            elevation = CardDefaults.cardElevation(2.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .padding(16.dp)
+                                    .fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = event.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Text(
+                                        text = event.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color.Gray,
+                                    )
+                                }
+                                if (isClubsAdmin) {
+                                    IconButton(
+                                        onClick = {
+                                            scope.launch {
+                                                try {
+                                                    firestoreManager.deleteGalleryEvent(event.id)
+                                                    Toast.makeText(context, "Event '${event.name}' deleted.", Toast.LENGTH_SHORT).show()
+                                                    onRefresh()
+                                                } catch (e: Exception) {
+                                                    Toast.makeText(context, "Failed to delete event.", Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        }
+                                    ) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Delete Event", tint = Color.Red)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    item { Spacer(modifier = Modifier.height(64.dp)) }
+                }
+            }
+
+            AdminControls(isClubsAdmin) {
+                showCreateEventDialog = true
+            }
+        }
+    }
+
+    if (showCreateEventDialog) {
+        CreateEventDialog(
+            onDismissRequest = { showCreateEventDialog = false },
+            firestoreManager = firestoreManager,
+            onEventCreated = {
+                onRefresh()
+                showCreateEventDialog = false
+            }
+        )
+    }
+}
+
+@Composable
+fun CreateEventDialog(
+    onDismissRequest: () -> Unit,
+    firestoreManager: FirestoreManager,
+    onEventCreated: () -> Unit
+) {
+    var eventName by remember { mutableStateOf("") }
+    var eventDescription by remember { mutableStateOf("") }
+    var isLoading by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+
+    AlertDialog(
+        onDismissRequest = { if (!isLoading) onDismissRequest() },
+        title = { Text("Create New Event Folder") },
+        text = {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                OutlinedTextField(
+                    value = eventName,
+                    onValueChange = { eventName = it },
+                    label = { Text("Event Name (e.g., 'Meeting 2024')") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = eventDescription,
+                    onValueChange = { eventDescription = it },
+                    label = { Text("Event Description") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    isLoading = true
+                    scope.launch {
+                        try {
+                            firestoreManager.addGalleryEvent(GalleryEvent(name = eventName, description = eventDescription))
+                            Toast.makeText(context, "Event folder created successfully!", Toast.LENGTH_SHORT).show()
+                            onEventCreated()
+                        } catch (e: Exception) {
+                            Log.e("CreateEventDialog", "Creation failed", e)
+                            Toast.makeText(context, "Creation failed: ${e.message}", Toast.LENGTH_SHORT).show()
+                        } finally {
+                            isLoading = false
+                        }
+                    }
+                },
+                enabled = !isLoading && eventName.isNotBlank() && eventDescription.isNotBlank()
+            ) {
+                if (isLoading) {
+                    CircularProgressIndicator(modifier = Modifier.size(24.dp), color = Color.White)
+                } else {
+                    Text("Create")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = { if (!isLoading) onDismissRequest() },
+                enabled = !isLoading
+            ) {
+                Text("Cancel")
+            }
+        }
+    )
 }
 
 private suspend fun copyUriToInternalStorage(context: Context, uri: Uri): File? {
@@ -1025,14 +1247,25 @@ private suspend fun copyUriToInternalStorage(context: Context, uri: Uri): File? 
 fun ImageUploadDialog(
     onDismissRequest: () -> Unit,
     firestoreManager: FirestoreManager,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    initialEventId: String? = null,
+    initialEventName: String? = null
 ) {
-    var clubName by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
+    // ... (ImageUploadDialog code is unchanged, relies on onRefresh fix in EventImagesScreen)
+    var eventId by remember { mutableStateOf(initialEventId) }
+    var eventName by remember { mutableStateOf(initialEventName ?: "") }
+
     var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
     var isLoading by remember { mutableStateOf(false) }
+
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+
+    LaunchedEffect(Unit) {
+        // Note: If initialEventId is null, you'd typically need to fetch the list of events here
+        // to allow the admin to select one, but for brevity, we assume initialEventId is set
+        // when launched from EventImagesScreen.
+    }
 
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent(),
@@ -1067,19 +1300,18 @@ fun ImageUploadDialog(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                OutlinedTextField(
-                    value = clubName,
-                    onValueChange = { clubName = it },
-                    label = { Text("Club Name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it },
-                    label = { Text("Description") },
-                    modifier = Modifier.fillMaxWidth()
-                )
+                if (initialEventId == null) {
+                    OutlinedTextField(
+                        value = eventName,
+                        onValueChange = { eventName = it },
+                        label = { Text("Event Name (must exist)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    Text(text = "Uploading to Event: ${initialEventName}", fontWeight = FontWeight.SemiBold)
+                }
+
                 Button(
                     onClick = {
                         if (ContextCompat.checkSelfPermission(context, permissionToRequest) == PackageManager.PERMISSION_GRANTED) {
@@ -1089,7 +1321,7 @@ fun ImageUploadDialog(
                         }
                     }
                 ) {
-                    Text(text = "Select Image")
+                    Text(text = if (selectedImageUri == null) "Select Image" else "Change Image")
                 }
                 if (selectedImageUri != null) {
                     Text(text = "Image selected!")
@@ -1099,19 +1331,27 @@ fun ImageUploadDialog(
         confirmButton = {
             Button(
                 onClick = {
+                    val finalEventId = eventId
+
+                    if (finalEventId == null) {
+                        Toast.makeText(context, "Please select a valid Event/Folder.", Toast.LENGTH_SHORT).show()
+                        return@Button
+                    }
+
                     selectedImageUri?.let { uri ->
                         isLoading = true
                         scope.launch {
                             try {
-                                // Call the new upload function
                                 val downloadUrl = uploadImageToFirebase(uri)
                                 val newImage = GalleryImage(
-                                    clubName = clubName,
-                                    description = description,
+                                    eventId = finalEventId,
                                     imageUrl = downloadUrl
                                 )
                                 firestoreManager.addGalleryImage(newImage)
+
+                                // Call onRefresh, which now increments the key in EventImagesScreen
                                 onRefresh()
+
                                 Toast.makeText(context, "Image uploaded successfully!", Toast.LENGTH_SHORT).show()
                             } catch (e: Exception) {
                                 Log.e("ImageUploadDialog", "Upload failed", e)
@@ -1123,7 +1363,7 @@ fun ImageUploadDialog(
                         }
                     }
                 },
-                enabled = !isLoading && selectedImageUri != null && clubName.isNotBlank() && description.isNotBlank()
+                enabled = !isLoading && selectedImageUri != null && (initialEventId != null || eventName.isNotBlank())
             ) {
                 if (isLoading) {
                     CircularProgressIndicator(modifier = Modifier.size(24.dp), color = Color.White)

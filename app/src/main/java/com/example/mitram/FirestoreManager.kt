@@ -25,6 +25,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.IOException
+import com.google.firebase.Timestamp
 
 // Data classes for various app features
 
@@ -405,22 +406,50 @@ class FirestoreManager {
         }
     }
 
-    suspend fun getGalleryImages(): List<GalleryImage> {
+    // NEW: Fetch all Gallery Events (Folders)
+    suspend fun getGalleryEvents(): List<GalleryEvent> {
         return try {
-            val snapshot = db.collection("gallery").get().await()
+            val snapshot = db.collection("galleryEvents").orderBy("timestamp", com.google.firebase.firestore.Query.Direction.DESCENDING).get().await()
+            snapshot.documents.mapNotNull { document ->
+                document.toObject(GalleryEvent::class.java)?.copy(id = document.id)
+            }
+        } catch (e: Exception) {
+            Log.e("FirestoreManager", "Error getting gallery events", e)
+            emptyList()
+        }
+    }
+
+    suspend fun addGalleryEvent(event: GalleryEvent): String {
+        return try {
+            val docRef = db.collection("galleryEvents").document()
+            docRef.set(event.copy(id = docRef.id, timestamp = System.currentTimeMillis())).await()
+            docRef.id
+        } catch (e: Exception) {
+            Log.e("FirestoreManager", "Error adding gallery event", e)
+            throw e
+        }
+    }
+
+    suspend fun getImagesForEvent(eventId: String): List<GalleryImage> {
+        return try {
+            val snapshot = db.collection("galleryImages")
+                .whereEqualTo("eventId", eventId)
+                .orderBy("timestamp", com.google.firebase.firestore.Query.Direction.DESCENDING)
+                .get().await()
             snapshot.documents.mapNotNull { document ->
                 document.toObject(GalleryImage::class.java)?.copy(id = document.id)
             }
         } catch (e: Exception) {
-            Log.e("FirestoreManager", "Error getting gallery images", e)
+            Log.e("FirestoreManager", "Error getting event images for $eventId", e)
             emptyList()
         }
     }
 
     suspend fun addGalleryImage(image: GalleryImage) {
         try {
-            val docRef = db.collection("gallery").document()
-            docRef.set(image.copy(id = docRef.id)).await()
+            val docRef = db.collection("galleryImages").document()
+            // Using set() with the data class ensures all fields are correctly mapped
+            docRef.set(image.copy(id = docRef.id, timestamp = Timestamp.now())).await()
         } catch (e: Exception) {
             Log.e("FirestoreManager", "Error adding gallery image", e)
             throw e
@@ -429,12 +458,28 @@ class FirestoreManager {
 
     suspend fun deleteGalleryImage(imageId: String) {
         try {
-            db.collection("gallery").document(imageId).delete().await()
+            db.collection("galleryImages").document(imageId).delete().await()
         } catch (e: Exception) {
             Log.e("FirestoreManager", "Error deleting gallery image", e)
             throw e
         }
     }
+
+    suspend fun deleteGalleryEvent(eventId: String) {
+        try {
+            val imageSnapshot = db.collection("galleryImages")
+                .whereEqualTo("eventId", eventId)
+                .get().await()
+            imageSnapshot.documents.forEach { it.reference.delete().await() }
+
+            db.collection("galleryEvents").document(eventId).delete().await()
+        } catch (e: Exception) {
+            Log.e("FirestoreManager", "Error deleting gallery event and images", e)
+            throw e
+        }
+    }
+
+
 
     // --- User Profile Operations ---
     suspend fun getUserProfile(userId: String): User? {

@@ -55,7 +55,8 @@ dependencies {
     implementation(libs.androidx.foundation.layout)
     implementation(libs.material3)
     implementation(libs.firebase.database.ktx)
-    implementation(libs.androidx.ui.text) // extended icons
+    implementation(libs.androidx.ui.text)
+    implementation(libs.androidx.compose.material3.material3) // extended icons
 
     // Firebase: BOM first, then KTX artifact
     //implementation(platform("com.google.firebase:firebase-bom:34.0.0"))

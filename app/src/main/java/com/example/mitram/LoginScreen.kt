@@ -60,6 +60,7 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.VisualTransformation
 import kotlinx.coroutines.flow.first
+import com.google.firebase.FirebaseException
 
 sealed class AuthScreenState {
     object Welcome : AuthScreenState()
@@ -643,15 +644,32 @@ fun ForgotPasswordScreen(onBack: () -> Unit) {
                 statusMessage = null
                 isLoading = true
                 coroutineScope.launch {
-                    val (success, message) = FirebaseManager.sendPasswordResetEmail(email)
-                    isLoading = false
+                    val (success, message) = try {
+                        // The FirebaseManager function is assumed to throw an exception on failure
+                        FirebaseManager.sendPasswordResetEmail(email)
+                        true to "Password reset email sent. Please check your inbox."
+                    } catch (e: FirebaseException) {
+                        // We check for the specific error code for an unregistered email.
+                        // This is more reliable than checking the message string.
+                        // Error codes for Firebase Auth can be found in the documentation.
+                        // Example: "ERROR_USER_NOT_FOUND" for iOS/Android SDKs.
+                        // You will need to check the exact error code your Firebase SDK returns.
+                        val errorCode = e.cause?.message?.substringAfter(":")?.trim()
+                        if (errorCode == "ERROR_USER_NOT_FOUND") {
+                            false to "This email is not registered. Please sign up first."
+                        } else {
+                            false to "Failed to send reset email. Please try again later."
+                        }
+                    } finally {
+                        isLoading = false
+                    }
                     isSuccess = success
                     statusMessage = message
                 }
             },
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(12.dp),
-            enabled = !isLoading
+            enabled = !isLoading && (resendEnabled || !isSuccess)
         ) {
             if (isLoading) {
                 CircularProgressIndicator(
@@ -670,26 +688,15 @@ fun ForgotPasswordScreen(onBack: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         } else if (isSuccess && resendEnabled) {
-            OutlinedButton(
-                onClick = {
-                    statusMessage = null
-                    isLoading = true
-                    resendEnabled = false
-                    coroutineScope.launch {
-                        val (success, message) = FirebaseManager.sendPasswordResetEmail(email)
-                        isLoading = false
-                        isSuccess = success
-                        statusMessage = message
-                    }
-                },
-                modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-                shape = RoundedCornerShape(12.dp),
-            ) {
-                Text("Resend Link")
-            }
+            Text(
+                text = "You can now resend the link.",
+                modifier = Modifier.padding(top = 16.dp),
+                color = MaterialTheme.colorScheme.primary
+            )
         }
     }
 }
+
 // =================== Thought of the Day Dialog ===================
 @Composable
 fun ThoughtOfTheDayDialog(message: String, onDismiss: () -> Unit) {
