@@ -149,15 +149,13 @@ import androidx.compose.ui.text.input.KeyboardType
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun CampusScreen() {
-    val tabs = listOf("Map", "Contact", "Complain", "Lost & Found")
+    val tabs = listOf("Map", "Contact", "Complain", "Lost & Found", "Professors")
     val scope = rememberCoroutineScope()
     val pagerState = rememberPagerState(initialPage = 0) { tabs.size }
     var selectedTab by remember { mutableStateOf(0) }
 
-    // Instantiate FirestoreManager once and reuse it
     val firestoreManager = remember { FirestoreManager() }
 
-    // Sync the selectedTab with the pager's current page
     LaunchedEffect(pagerState.currentPage) {
         selectedTab = pagerState.currentPage
     }
@@ -203,7 +201,8 @@ fun CampusScreen() {
                 0 -> CampusMapScreen()
                 1 -> ContactInfoScreen()
                 2 -> ComplaintsScreen()
-                3 -> LostAndFoundScreen(firestoreManager = firestoreManager) // Pass the instance here
+                3 -> LostAndFoundScreen(firestoreManager = firestoreManager)
+                4 -> ProfessorCabinsScreen()
             }
         }
     }
@@ -1826,4 +1825,377 @@ fun DeleteConfirmationDialog(
             }
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ProfessorCabinsScreen(firestoreManager: FirestoreManager = FirestoreManager()) {
+    val professors by firestoreManager.getProfessorsRealtime().collectAsState(initial = emptyList())
+    val coroutineScope = rememberCoroutineScope()
+    var isAdmin by remember { mutableStateOf(false) }
+    var currentUserId by remember { mutableStateOf<String?>(null) }
+    var isProfessorOrAdmin by remember { mutableStateOf(false) }
+    var showAddProfessorDialog by remember { mutableStateOf(false) }
+    var showDeleteConfirmation by remember { mutableStateOf(false) }
+    var professorToDelete by remember { mutableStateOf<Professor?>(null) }
+    var showEditDialog by remember { mutableStateOf(false) }
+    var professorToEdit by remember { mutableStateOf<Professor?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    var searchText by remember { mutableStateOf("") }
+
+    val filteredProfessors = remember(professors, searchText) {
+        if (searchText.isBlank()) {
+            professors
+        } else {
+            professors.filter { professor ->
+                professor.name.contains(searchText, ignoreCase = true) ||
+                        professor.department.contains(searchText, ignoreCase = true) ||
+                        professor.designation.contains(searchText, ignoreCase = true) ||
+                        professor.building.contains(searchText, ignoreCase = true)
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        currentUserId = FirebaseAuth.getInstance().currentUser?.uid
+        // Replace with your actual implementation of fetchUserRole
+        // firestoreManager.fetchUserRole { role ->
+        //     isAdmin = role == "campusAdmin"
+        //     isProfessorOrAdmin = role == "professor" || role == "campusAdmin"
+        // }
+        isAdmin = true
+        isProfessorOrAdmin = true
+    }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        floatingActionButton = {
+            if (isAdmin) {
+                FloatingActionButton(onClick = { showAddProfessorDialog = true }) {
+                    Icon(Icons.Default.Add, contentDescription = "Add Professor")
+                }
+            }
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding) // Apply padding to the entire Column
+                .padding(horizontal = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            OutlinedTextField(
+                value = searchText,
+                onValueChange = { searchText = it },
+                placeholder = { Text("Search Professors") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search") },
+                trailingIcon = {
+                    if (searchText.isNotEmpty()) {
+                        IconButton(onClick = { searchText = "" }) {
+                            Icon(Icons.Default.Close, contentDescription = "Clear Search")
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(28.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp)
+            )
+
+            if (professors.isEmpty()) {
+                Text(
+                    text = "No professor details available.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = Color.Gray,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 32.dp),
+                    textAlign = TextAlign.Center
+                )
+            } else if (filteredProfessors.isEmpty() && searchText.isNotEmpty()) {
+                Text(
+                    text = "No results found for \"$searchText\".",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = Color.Gray,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 32.dp),
+                    textAlign = TextAlign.Center
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(filteredProfessors) { professor ->
+                        ProfessorCard(
+                            professor = professor,
+                            canToggleAvailability = isProfessorOrAdmin,
+                            isAdmin = isAdmin,
+                            onToggleAvailability = { isAvailable ->
+                                coroutineScope.launch {
+                                    firestoreManager.toggleProfessorAvailability(professor.id, isAvailable)
+                                }
+                            },
+                            onEdit = {
+                                professorToEdit = it
+                                showEditDialog = true
+                            },
+                            onDelete = {
+                                professorToDelete = it
+                                showDeleteConfirmation = true
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showAddProfessorDialog) {
+        AddEditProfessorDialog(
+            onDismiss = { showAddProfessorDialog = false },
+            onConfirm = { name, dept, designation, building, room ->
+                coroutineScope.launch {
+                    try {
+                        val newProfessor = Professor(
+                            name = name,
+                            department = dept,
+                            designation = designation,
+                            building = building,
+                            roomNumber = room
+                        )
+                        firestoreManager.addProfessor(newProfessor)
+                        snackbarHostState.showSnackbar("Professor added successfully")
+                    } catch (e: Exception) {
+                        snackbarHostState.showSnackbar("Failed to add professor: ${e.message}")
+                    }
+                    showAddProfessorDialog = false
+                }
+            }
+        )
+    }
+
+    if (showEditDialog && professorToEdit != null) {
+        AddEditProfessorDialog(
+            professorToEdit = professorToEdit,
+            onDismiss = { showEditDialog = false },
+            onConfirm = { name, dept, designation, building, room ->
+                coroutineScope.launch {
+                    try {
+                        val updatedProfessor = professorToEdit!!.copy(
+                            name = name,
+                            department = dept,
+                            designation = designation,
+                            building = building,
+                            roomNumber = room
+                        )
+                        firestoreManager.updateProfessor(updatedProfessor)
+                        snackbarHostState.showSnackbar("Professor updated successfully")
+                    } catch (e: Exception) {
+                        snackbarHostState.showSnackbar("Failed to update professor: ${e.message}")
+                    }
+                    showEditDialog = false
+                }
+            }
+        )
+    }
+
+    if (showDeleteConfirmation && professorToDelete != null) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirmation = false },
+            title = { Text("Delete Professor") },
+            text = { Text("Are you sure you want to delete the details for ${professorToDelete!!.name}?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        coroutineScope.launch {
+                            try {
+                                firestoreManager.deleteProfessor(professorToDelete!!.id)
+                                snackbarHostState.showSnackbar("Professor deleted successfully")
+                            } catch (e: Exception) {
+                                snackbarHostState.showSnackbar("Failed to delete professor: ${e.message}")
+                            }
+                            showDeleteConfirmation = false
+                        }
+                    }
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                Button(onClick = { showDeleteConfirmation = false }) { Text("Cancel") }
+            }
+        )
+    }
+}
+
+@Composable
+fun ProfessorCard(
+    professor: Professor,
+    canToggleAvailability: Boolean,
+    isAdmin: Boolean,
+    onToggleAvailability: (Boolean) -> Unit,
+    onEdit: (Professor) -> Unit,
+    onDelete: (Professor) -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        elevation = CardDefaults.cardElevation(2.dp),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Prof. ${professor.name}",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = professor.designation,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = professor.department,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (isAdmin) {
+                        IconButton(onClick = { onEdit(professor) }) {
+                            Icon(Icons.Default.Edit, contentDescription = "Edit", tint = MaterialTheme.colorScheme.primary)
+                        }
+                        IconButton(onClick = { onDelete(professor) }) {
+                            Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error)
+                        }
+                    }
+
+                    if (canToggleAvailability) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Switch(
+                            checked = professor.isAvailable,
+                            onCheckedChange = { onToggleAvailability(it) }
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.LocationOn,
+                    contentDescription = "Building",
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "${professor.building}, Room ${professor.roomNumber}",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val statusColor by animateColorAsState(
+                    targetValue = if (professor.isAvailable) Color(0xFF4CAF50) else Color(0xFFF44336),
+                    label = "availabilityColorAnimation"
+                )
+                Icon(
+                    imageVector = if (professor.isAvailable) Icons.Default.CheckCircle else Icons.Default.Close,
+                    contentDescription = "Availability Status",
+                    modifier = Modifier.size(18.dp),
+                    tint = statusColor
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (professor.isAvailable) "Available" else "Not Available",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = statusColor
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AddEditProfessorDialog(
+    professorToEdit: Professor? = null,
+    onDismiss: () -> Unit,
+    onConfirm: (String, String, String, String, String) -> Unit
+) {
+    var name by remember { mutableStateOf(professorToEdit?.name ?: "") }
+    var department by remember { mutableStateOf(professorToEdit?.department ?: "") }
+    var designation by remember { mutableStateOf(professorToEdit?.designation ?: "") }
+    var building by remember { mutableStateOf(professorToEdit?.building ?: "") }
+    var roomNumber by remember { mutableStateOf(professorToEdit?.roomNumber ?: "") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(text = if (professorToEdit == null) "Add New Professor" else "Edit Professor") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Name") },
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                )
+                OutlinedTextField(
+                    value = department,
+                    onValueChange = { department = it },
+                    label = { Text("Department") },
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                )
+                OutlinedTextField(
+                    value = designation,
+                    onValueChange = { designation = it },
+                    label = { Text("Designation") },
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                )
+                OutlinedTextField(
+                    value = building,
+                    onValueChange = { building = it },
+                    label = { Text("Building Name") },
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                )
+                OutlinedTextField(
+                    value = roomNumber,
+                    onValueChange = { roomNumber = it },
+                    label = { Text("Room Number") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (name.isNotEmpty() && department.isNotEmpty() && designation.isNotEmpty() && building.isNotEmpty() && roomNumber.isNotEmpty()) {
+                        onConfirm(name, department, designation, building, roomNumber)
+                    }
+                }
+            ) {
+                Text(text = if (professorToEdit == null) "Add" else "Save")
+            }
+        },
+        dismissButton = {
+            Button(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
 }

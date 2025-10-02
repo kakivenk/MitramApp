@@ -26,6 +26,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.IOException
 import com.google.firebase.Timestamp
+import com.google.firebase.firestore.Exclude
+import com.google.firebase.firestore.PropertyName
 
 // Data classes for various app features
 
@@ -101,6 +103,19 @@ data class Complaint(
     val timestamp: Long = 0L
 )
 
+data class Professor(
+    @get:Exclude @set:Exclude
+    var id: String = "",
+    val name: String = "",
+    val department: String = "",
+    val designation: String = "",
+    val building: String = "",
+    val roomNumber: String = "",
+    // Fix: Explicitly tell Firestore to use the field name "isAvailable"
+    @get:PropertyName("isAvailable")
+    val isAvailable: Boolean = false
+)
+
 class FirestoreManager {
 
     private val db = FirebaseFirestore.getInstance()
@@ -108,6 +123,7 @@ class FirestoreManager {
     private val TWO_DAYS_IN_MS = 2 * 24 * 60 * 60 * 1000L
     private val storage: FirebaseStorage by lazy { FirebaseStorage.getInstance() }
     private val storageRef: StorageReference by lazy { storage.reference }
+    private val firestore = FirebaseFirestore.getInstance()
 
     // --- You are keeping old properties that are no longer needed. Remove these. ---
     // private val okHttpClient = OkHttpClient()
@@ -759,6 +775,50 @@ class FirestoreManager {
         } catch (e: Exception) {
             Log.e("FirestoreManager", "Error deleting image", e)
         }
+    }
+
+    fun getProfessorsRealtime(): Flow<List<Professor>> = callbackFlow {
+        val collection = firestore.collection("professors").orderBy("name")
+        val subscription = collection.addSnapshotListener { snapshot, e ->
+            if (e != null) {
+                close(e)
+                return@addSnapshotListener
+            }
+            if (snapshot != null) {
+                val professors = snapshot.documents.map { doc ->
+                    doc.toObject(Professor::class.java)?.copy(id = doc.id) ?: Professor()
+                }
+                trySend(professors)
+            }
+        }
+        awaitClose { subscription.remove() }
+    }
+
+    suspend fun addProfessor(professor: Professor) {
+        val newDocRef = firestore.collection("professors").document()
+        val professorWithId = professor.copy(id = newDocRef.id)
+        newDocRef.set(professorWithId).await()
+    }
+
+    suspend fun updateProfessor(professor: Professor) {
+        firestore.collection("professors").document(professor.id).set(professor).await()
+    }
+
+    suspend fun deleteProfessor(professorId: String) {
+        firestore.collection("professors").document(professorId).delete().await()
+    }
+
+    suspend fun toggleProfessorAvailability(professorId: String, isAvailable: Boolean) {
+        // This is the CRITICAL function. It must use the correct field name.
+        val updates = hashMapOf<String, Any>(
+            "isAvailable" to isAvailable,
+            // Keep this to clean up the legacy 'available' field if it exists
+            "available" to FieldValue.delete()
+        )
+
+        firestore.collection("professors").document(professorId)
+            .update(updates)
+            .await()
     }
 
     private val FEEDBACK_COLLECTION = "feedback"
